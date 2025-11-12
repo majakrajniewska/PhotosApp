@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Galeria Zdjęć</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        #photoGrid > div {
+            transition: all 0.3s ease;
+        }
+        #photoGrid > div:hover {
+            transform: scale(1.03);
+            box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+        }
+        #modal {
+            transition: opacity 0.3s ease;
+        }
+        .loader {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #3498db;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="bg-gray-100">
+
+<input type="file" id="fileInput" class="hidden" accept="image/*" onchange="handleUpload(event)">
+
+<!-- Nawigacja -->
+<nav class="bg-white shadow-md sticky top-0 z-10">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="flex justify-between h-16">
+            <div class="flex items-center">
+                <h1 class="text-2xl font-bold text-gray-800">Galeria Zdjęć</h1>
+            </div>
+            <div class="flex items-center">
+                <button id="uploadButton" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-lg transition-colors">
+                    <span id="uploadButtonText">Dodaj zdjęcie</span>
+                    <div id="uploadSpinner" class="loader w-6 h-6 border-2 hidden"></div>
+                </button>
+            </div>
+        </div>
+    </div>
+</nav>
+
+<!-- Siatka zdjęć -->
+<main class="max-w-7xl mx-auto p-4">
+    <div id="photoGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+        <div id="gridLoader" class="col-span-full flex justify-center items-center h-64">
+            <div class="loader"></div>
+        </div>
+    </div>
+    <p id="emptyMessage" class="text-center text-gray-500 text-xl mt-12 hidden">Nie masz jeszcze żadnych zdjęć. Dodaj pierwsze!</p>
+</main>
+
+<!-- Modal do wyświetlania pełnego zdjęcia -->
+<div id="modal" class="fixed inset-0 bg-black/80 flex items-center justify-center p-4 z-50 hidden" onclick="closeModalOutside(event)">
+    <div class="bg-white rounded-lg shadow-2xl max-w-4xl max-h-[90vh] w-full flex flex-col">
+        <div class="flex justify-between items-center p-4 border-b">
+            <h2 id="modalFileName" class="text-lg font-semibold text-gray-800">Nazwa pliku</h2>
+            <button id="modalCloseBtn" class="text-gray-500 hover:text-gray-800 text-3xl">&times;</button>
+        </div>
+
+        <div class="flex-grow p-4 flex items-center justify-center overflow-auto">
+            <img id="modalImage" src="" alt="Pełny rozmiar" class="max-w-full max-h-[65vh] object-contain">
+        </div>
+
+        <div class="flex justify-end items-center p-4 border-t gap-3">
+            <button id="modalDeleteBtn" class="bg-red-600 hover:bg-red-700 text-white font-bold py-2 px-4 rounded-lg transition-colors">
+                Usuń
+            </button>
+            <a id="modalDownloadBtn" href="#" download class="bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded-lg transition-colors no-underline">
+                Pobierz
+            </a>
+        </div>
+    </div>
+</div>
+
+
+<script>
+    const photoGrid = document.getElementById('photoGrid');
+    const gridLoader = document.getElementById('gridLoader');
+    const emptyMessage = document.getElementById('emptyMessage');
+    const modal = document.getElementById('modal');
+    const modalImage = document.getElementById('modalImage');
+    const modalFileName = document.getElementById('modalFileName');
+    const modalCloseBtn = document.getElementById('modalCloseBtn');
+    const modalDownloadBtn = document.getElementById('modalDownloadBtn');
+    const modalDeleteBtn = document.getElementById('modalDeleteBtn');
+    const uploadButton = document.getElementById('uploadButton');
+    const uploadButtonText = document.getElementById('uploadButtonText');
+    const uploadSpinner = document.getElementById('uploadSpinner');
+    const fileInput = document.getElementById('fileInput');
+
+    async function fetchPhotos() {
+        showGridLoader(true);
+        emptyMessage.classList.add('hidden');
+        photoGrid.innerHTML = '';
+
+        try {
+            const response = await fetch('/photos');
+            if (!response.ok) throw new Error('Nie udało się pobrać zdjęć');
+
+            const photos = await response.json();
+
+            showGridLoader(false);
+
+            if (photos.length === 0) {
+                emptyMessage.classList.remove('hidden');
+                return;
+            }
+
+            photos.forEach(photo => {
+                const photoEl = document.createElement('div');
+                photoEl.className = 'aspect-square bg-gray-200 rounded-lg overflow-hidden cursor-pointer shadow-sm';
+
+                photoEl.innerHTML = `
+                        <img src="/display/${photo.id}"
+                             alt="${photo.fileName}"
+                             class="w-full h-full object-cover"
+                             onerror="this.src='https://placehold.co/400x400/eeeeee/aaaaaa?text=Błąd'"/>
+                    `;
+
+                // Dodaj event kliknięcia, aby otworzyć modal
+                photoEl.addEventListener('click', () => openModal(photo));
+
+                photoGrid.appendChild(photoEl);
+            });
+
+        } catch (error) {
+            console.error('Błąd:', error);
+            showGridLoader(false);
+            photoGrid.innerHTML = `<p class="col-span-full text-center text-red-500">Wystąpił błąd podczas ładowania zdjęć.</p>`;
+        }
+    }
+
+    function openModal(photo) {
+        modalFileName.textContent = photo.fileName;
+        modalImage.src = `/display/${photo.id}`;
+        modalDownloadBtn.href = `/download/${photo.id}`;
+        modalDownloadBtn.download = photo.fileName;
+
+        modalDeleteBtn.dataset.id = photo.id;
+        modal.classList.remove('hidden');
+    }
+
+    function closeModal() {
+        modal.classList.add('hidden');
+        modalImage.src = '';
+        modalDeleteBtn.dataset.id = '';
+    }
+
+    function closeModalOutside(event) {
+        if (event.target === modal) {
+            closeModal();
+        }
+    }
+
+    async function handleUpload(event) {
+        const file = event.target.files[0];
+        if (!file) return;
+
+        showUploadSpinner(true);
+
+        const formData = new FormData();
+        formData.append('data', file);
+
+        try {
+            const response = await fetch('/photos', {
+                method: 'POST',
+                body: formData,
+            });
+
+            if (!response.ok) {
+                throw new Error('Błąd podczas wysyłania pliku');
+            }
+
+            await fetchPhotos();
+
+        } catch (error) {
+            console.error('Błąd uploadu:', error);
+            alert('Nie udało się wysłać zdjęcia.');
+        } finally {
+            showUploadSpinner(false);
+            fileInput.value = null;
+        }
+    }
+
+    async function handleDelete() {
+        const id = modalDeleteBtn.dataset.id;
+        if (!id) return;
+
+        const confirmed = confirm("Czy na pewno chcesz usunąć to zdjęcie?");
+        if (!confirmed) {
+            return;
+        }
+
+        try {
+            const response = await fetch(`/photos/${id}`, {
+                method: 'DELETE',
+            });
+
+            if (!response.ok) {
+                throw new Error('Nie udało się usunąć zdjęcia');
+            }
+
+            // Po sukcesie zamknij modal i odśwież galerię
+            closeModal();
+            await fetchPhotos();
+
+        } catch (error) {
+            console.error('Błąd usuwania:', error);
+            alert('Wystąpił błąd podczas usuwania zdjęcia.');
+        }
+    }
+
+
+    // --- POMOCNIKI UI ---
+
+    function showGridLoader(show) {
+        if (show) {
+            gridLoader.classList.remove('hidden');
+            gridLoader.classList.add('flex');
+        } else {
+            gridLoader.classList.add('hidden');
+            gridLoader.classList.remove('flex');
+        }
+    }
+
+    function showUploadSpinner(show) {
+        if (show) {
+            uploadButtonText.classList.add('hidden');
+            uploadSpinner.classList.remove('hidden');
+            uploadButton.disabled = true;
+        } else {
+            uploadButtonText.classList.remove('hidden');
+            uploadSpinner.classList.add('hidden');
+            uploadButton.disabled = false;
+        }
+    }
+
+    // --- EVENT LISTENERS ---
+
+    // Uruchom pobieranie zdjęć po załadowaniu strony
+    document.addEventListener('DOMContentLoaded', fetchPhotos);
+
+    // Kliknięcie "Dodaj zdjęcie" programowo klika ukryty input
+    uploadButton.addEventListener('click', () => {
+        fileInput.click();
+    });
+
+    // Przyciski modala
+    modalCloseBtn.addEventListener('click', closeModal);
+    modalDeleteBtn.addEventListener('click', handleDelete);
+
+</script>
+</body>
+</html>
